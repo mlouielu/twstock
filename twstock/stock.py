@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import datetime
+import time
 import urllib.parse
 from collections import namedtuple
 
@@ -80,17 +81,24 @@ class TWSEFetcher(BaseFetcher):
                 data = r.json()
             except JSONDecodeError:
                 continue
-            else:
-                break
-        else:
-            # Fail in all retries
-            data = {"stat": "", "data": []}
 
-        if data["stat"] == "OK":
-            data["data"] = self.purify(data)
-        else:
-            data["data"] = []
-        return data
+            if data["stat"] == "OK":
+                data["data"] = self.purify(data)
+                # TWSE may occasionally return data for a different month.
+                if any(
+                    (row.date.year, row.date.month) != (year, month)
+                    for row in data["data"]
+                ):
+                    # Avoid immediately repeating a request to the exchange.
+                    if retry_i + 1 < retry:
+                        time.sleep(2)
+                    continue
+            else:
+                data["data"] = []
+            return data
+
+        # Fail in all retries
+        return {"stat": "", "data": []}
 
     def _make_datatuple(self, data):
         data[0] = datetime.datetime.strptime(self._convert_date(data[0]), "%Y/%m/%d")
